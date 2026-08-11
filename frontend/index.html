@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>语音转文字 · 实时字幕</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #0f1117;
+      --surface: #1a1d27;
+      --border: #2a2d3a;
+      --text: #e4e6ef;
+      --text-dim: #8b8fa3;
+      --accent: #6366f1;
+      --accent-glow: rgba(99, 102, 241, 0.35);
+      --success: #22c55e;
+      --danger: #ef4444;
+      --radius: 12px;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .app {
+      width: 100%;
+      max-width: 720px;
+      padding: 24px;
+    }
+
+    /* ---- Header ---- */
+    .header {
+      text-align: center;
+      margin-bottom: 32px;
+    }
+    .header h1 {
+      font-size: 1.6rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+    .header p {
+      color: var(--text-dim);
+      font-size: 0.9rem;
+      margin-top: 4px;
+    }
+
+    /* ---- API Key 设置 ---- */
+    .api-key-section {
+      background: var(--surface);
+      border-radius: var(--radius);
+      padding: 16px 20px;
+      margin-bottom: 20px;
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    .api-key-section .label {
+      font-size: 0.85rem;
+      color: var(--text-dim);
+      white-space: nowrap;
+    }
+    .api-key-section input {
+      flex: 1;
+      min-width: 200px;
+      padding: 8px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #0d0f16;
+      color: var(--text);
+      font-size: 0.85rem;
+      font-family: monospace;
+      outline: none;
+      transition: border-color .2s;
+    }
+    .api-key-section input:focus { border-color: var(--accent); }
+    .api-key-section .status-dot {
+      width: 8px; height: 8px; border-radius: 50%; background: var(--text-dim);
+    }
+    .api-key-section .status-dot.ok { background: var(--success); }
+    .api-key-section .key-hint {
+      font-size: 0.75rem; color: var(--text-dim); width: 100%;
+    }
+    .api-key-section .key-hint a { color: var(--accent); }
+
+    /* ---- Upload zone ---- */
+    .upload-zone {
+      border: 2px dashed var(--border);
+      border-radius: var(--radius);
+      padding: 48px 24px;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color .2s, background .2s;
+    }
+    .upload-zone:hover, .upload-zone.drag-over {
+      border-color: var(--accent);
+      background: var(--surface);
+    }
+    .upload-zone .icon { font-size: 2.4rem; margin-bottom: 8px; }
+    .upload-zone .hint { color: var(--text-dim); font-size: 0.85rem; margin-top: 6px; }
+    .upload-zone input { display: none; }
+
+    /* ---- Status ---- */
+    .status {
+      margin-top: 16px;
+      padding: 12px 16px;
+      background: var(--surface);
+      border-radius: var(--radius);
+      display: none;
+      align-items: center;
+      gap: 10px;
+      font-size: 0.9rem;
+      animation: fadeIn .25s;
+    }
+    .status.show { display: flex; }
+    .status.error { border-left: 3px solid var(--danger); }
+    .status.success { border-left: 3px solid var(--success); }
+    .spinner {
+      width: 18px; height: 18px;
+      border: 2px solid var(--border);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin .6s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } }
+
+    /* ---- Player panel ---- */
+    .player-panel {
+      display: none;
+      margin-top: 24px;
+      background: var(--surface);
+      border-radius: var(--radius);
+      padding: 24px;
+      animation: fadeIn .3s;
+    }
+    .player-panel.show { display: block; }
+
+    audio {
+      width: 100%;
+      margin-bottom: 24px;
+      border-radius: var(--radius);
+    }
+    audio::-webkit-media-controls-panel { background: #262a36; }
+    audio::-webkit-media-controls-current-time-display,
+    audio::-webkit-media-controls-time-remaining-display { color: var(--text); }
+
+    /* ---- Subtitles ---- */
+    .subtitle-container {
+      background: #0d0f16;
+      border-radius: var(--radius);
+      padding: 32px 24px;
+      min-height: 120px;
+      text-align: center;
+      position: relative;
+      overflow: hidden;
+    }
+    .subtitle-text {
+      font-size: 1.5rem;
+      font-weight: 600;
+      line-height: 1.6;
+      letter-spacing: 0.02em;
+      transition: color .15s;
+      color: var(--text-dim);
+    }
+    .subtitle-text.active {
+      color: var(--text);
+      text-shadow: 0 0 24px var(--accent-glow);
+    }
+    .subtitle-text.pending { color: #4b4d5c; }
+    .subtitle-meta {
+      font-size: 0.75rem;
+      color: var(--text-dim);
+      margin-top: 12px;
+    }
+
+    /* ---- History ---- */
+    .history {
+      margin-top: 16px;
+      max-height: 180px;
+      overflow-y: auto;
+      font-size: 0.85rem;
+      color: var(--text-dim);
+      line-height: 1.8;
+    }
+    .history span { cursor: pointer; display: inline; }
+    .history span:hover { color: var(--text); }
+    .history span.played { color: #5a5e72; }
+    .history span.current { color: var(--accent); font-weight: 600; }
+
+    .error-msg { color: var(--danger); }
+  </style>
+</head>
+<body>
+
+<div class="app">
+  <div class="header">
+    <h1>🎙️ 语音转文字</h1>
+    <p>上传音频 → ASR 识别 → 播放实时字幕</p>
+  </div>
+
+  <!-- ====== API Key 输入 ====== -->
+  <div class="api-key-section">
+    <span class="label">🔑 API Key</span>
+    <input type="password" id="apiKeyInput" placeholder="输入你的 DashScope API Key...">
+    <span class="status-dot" id="keyDot" title="未配置"></span>
+    <div class="key-hint">
+      在 <a href="https://bailian.console.aliyun.com/" target="_blank" rel="noopener">阿里百炼控制台</a> 获取 · Key 仅保存在浏览器本地
+    </div>
+  </div>
+
+  <!-- 上传区域 -->
+  <div class="upload-zone" id="uploadZone">
+    <div class="icon">📁</div>
+    <div>点击上传或拖拽音频文件到此处</div>
+    <div class="hint">支持 WAV / MP3 / M4A / FLAC · 最大 50MB</div>
+    <input type="file" id="fileInput" accept="audio/*">
+  </div>
+
+  <!-- 状态提示 -->
+  <div class="status" id="status">
+    <div class="spinner" id="spinner"></div>
+    <span id="statusText"></span>
+  </div>
+
+  <!-- 播放器 + 字幕 -->
+  <div class="player-panel" id="playerPanel">
+    <audio id="audio" controls controlsList="nodownload"></audio>
+
+    <div class="subtitle-container">
+      <div class="subtitle-text" id="subtitleText">即将开始播放...</div>
+      <div class="subtitle-meta"><span id="subtitleMeta"></span></div>
+    </div>
+
+    <div class="history" id="history"></div>
+  </div>
+</div>
+
+<script>
+  // ===============================
+  //  DOM
+  // ===============================
+  const apiKeyInput = document.getElementById('apiKeyInput');
+  const keyDot = document.getElementById('keyDot');
+  const uploadZone = document.getElementById('uploadZone');
+  const fileInput = document.getElementById('fileInput');
+  const statusEl = document.getElementById('status');
+  const statusText = document.getElementById('statusText');
+  const spinner = document.getElementById('spinner');
+  const playerPanel = document.getElementById('playerPanel');
+  const audio = document.getElementById('audio');
+  const subtitleText = document.getElementById('subtitleText');
+  const subtitleMeta = document.getElementById('subtitleMeta');
+  const historyEl = document.getElementById('history');
+
+  let sentences = [];
+  let currentIdx = -1;
+
+  // ===============================
+  //  API Key 管理 (localStorage)
+  // ===============================
+  const STORAGE_KEY = 'dashscope_api_key';
+
+  function getApiKey() {
+    return apiKeyInput.value.trim() || localStorage.getItem(STORAGE_KEY) || '';
+  }
+
+  function saveApiKey(key) {
+    localStorage.setItem(STORAGE_KEY, key);
+  }
+
+  // 初始化：恢复已保存的 Key
+  (function init() {
+    const saved = localStorage.getItem(STORAGE_KEY) || '';
+    if (saved) {
+      apiKeyInput.value = saved;
+      updateKeyDot();
+    }
+
+    // 检查服务端是否已配置（通过 .env）
+    checkServerKey();
+
+    // 输入变化时更新
+    apiKeyInput.addEventListener('input', () => {
+      saveApiKey(apiKeyInput.value.trim());
+      updateKeyDot();
+    });
+  })();
+
+  async function checkServerKey() {
+    try {
+      const resp = await fetch('/api/check-key');
+      const data = await resp.json();
+      if (data.configured) {
+        // 服务端已配好，设为只读提示
+        apiKeyInput.placeholder = '已在服务端配置 ✓（无需填写）';
+        updateKeyDot();
+      }
+    } catch (_) { /* ignore */ }
+  }
+
+  function updateKeyDot() {
+    const hasKey = !!(getApiKey() || apiKeyInput.placeholder.includes('✓'));
+    keyDot.className = 'status-dot' + (hasKey ? ' ok' : '');
+    keyDot.title = hasKey ? '已配置' : '未配置';
+  }
+
+  // ===============================
+  //  上传
+  // ===============================
+  uploadZone.addEventListener('click', () => fileInput.click());
+  fileInput.addEventListener('change', handleFile);
+
+  uploadZone.addEventListener('dragover', e => {
+    e.preventDefault();
+    uploadZone.classList.add('drag-over');
+  });
+  uploadZone.addEventListener('dragleave', () => {
+    uploadZone.classList.remove('drag-over');
+  });
+  uploadZone.addEventListener('drop', e => {
+    e.preventDefault();
+    uploadZone.classList.remove('drag-over');
+    const files = e.dataTransfer?.files;
+    if (files?.length) {
+      fileInput.files = files;
+      handleFile();
+    }
+  });
+
+  async function handleFile() {
+    const file = fileInput.files?.[0];
+    if (!file) return;
+
+    const apiKey = getApiKey();
+    if (!apiKey && !apiKeyInput.placeholder.includes('✓')) {
+      showStatus('请先在上方输入 API Key', 'error');
+      apiKeyInput.focus();
+      return;
+    }
+
+    if (file.size > 50 * 1024 * 1024) {
+      showStatus('文件大小超过 50MB 限制', 'error');
+      return;
+    }
+
+    playerPanel.classList.remove('show');
+    showStatus(`正在识别「${file.name}」...`, 'loading');
+    uploadZone.style.display = 'none';
+
+    const formData = new FormData();
+    formData.append('file', file);
+    formData.append('api_key', apiKey);
+
+    try {
+      const resp = await fetch('/api/transcribe', { method: 'POST', body: formData });
+      const data = await resp.json();
+
+      if (!resp.ok || !data.success) {
+        throw new Error(data.detail || '识别失败');
+      }
+
+      sentences = data.sentences || [];
+      if (!sentences.length) {
+        throw new Error('ASR 未返回识别结果');
+      }
+
+      audio.src = `/api/audio/${data.file_id}`;
+      audio.load();
+
+      currentIdx = -1;
+      playerPanel.classList.add('show');
+      subtitleText.textContent = '点击播放 ▶';
+      subtitleText.className = 'subtitle-text';
+      subtitleMeta.textContent =
+        `共 ${sentences.length} 句 · 首包延迟: ${data.first_package_delay_ms ?? '-'}ms · 尾包延迟: ${data.last_package_delay_ms ?? '-'}ms`;
+
+      buildHistory();
+      showStatus('识别完成 ✓', 'success');
+      setTimeout(() => statusEl.classList.remove('show'), 2000);
+
+    } catch (err) {
+      showStatus(err.message, 'error');
+      uploadZone.style.display = '';
+    }
+  }
+
+  // ===============================
+  //  字幕同步
+  // ===============================
+  audio.addEventListener('timeupdate', () => {
+    if (!sentences.length) return;
+
+    const t = audio.currentTime * 1000;
+    let idx = sentences.findIndex(s => t >= s.begin_time && t < s.end_time);
+
+    if (idx === -1) {
+      idx = sentences.findIndex(s => s.begin_time > t);
+      if (idx === -1 && t >= (sentences.at(-1)?.end_time || 0)) {
+        idx = sentences.length;
+      }
+    }
+
+    if (idx !== currentIdx) {
+      currentIdx = idx;
+      updateDisplay();
+    }
+  });
+
+  function updateDisplay() {
+    if (currentIdx < 0) {
+      subtitleText.textContent = '即将开始...';
+      subtitleText.className = 'subtitle-text pending';
+    } else if (currentIdx >= sentences.length) {
+      subtitleText.textContent = '播放完毕 ✓';
+      subtitleText.className = 'subtitle-text pending';
+    } else {
+      subtitleText.textContent = sentences[currentIdx].text;
+      subtitleText.className = 'subtitle-text active';
+      subtitleMeta.textContent =
+        `${msToTime(sentences[currentIdx].begin_time)} → ${msToTime(sentences[currentIdx].end_time)} · 第 ${currentIdx + 1}/${sentences.length} 句`;
+    }
+    buildHistory();
+  }
+
+  function buildHistory() {
+    historyEl.innerHTML = sentences.map((s, i) => {
+      let cls = '';
+      if (i < currentIdx) cls = 'played';
+      else if (i === currentIdx) cls = 'current';
+      return `<span class="${cls}" data-idx="${i}">${s.text}</span> `;
+    }).join('');
+
+    historyEl.querySelectorAll('span[data-idx]').forEach(el => {
+      el.addEventListener('click', () => {
+        const i = parseInt(el.dataset.idx);
+        if (sentences[i]) {
+          audio.currentTime = sentences[i].begin_time / 1000;
+          audio.play();
+        }
+      });
+    });
+
+    const cur = historyEl.querySelector('.current');
+    if (cur) cur.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+
+  // ===============================
+  //  Helpers
+  // ===============================
+  function showStatus(msg, type) {
+    statusText.textContent = msg;
+    statusEl.className = `status show ${type}`;
+    spinner.style.display = type === 'loading' ? '' : 'none';
+  }
+
+  function msToTime(ms) {
+    const s = Math.floor(ms / 1000);
+    const m = Math.floor(s / 60);
+    const sec = s % 60;
+    return `${m}:${String(sec).padStart(2, '0')}`;
+  }
+</script>
+
+</body>
+</html>

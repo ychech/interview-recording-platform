@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+.env
+backend/uploads/
+.venv/
+*.egg-info/
